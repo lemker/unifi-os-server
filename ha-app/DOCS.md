@@ -8,7 +8,15 @@ Runs [UniFi OS Server](https://blog.ui.com/article/introducing-unifi-os-server) 
 
 ## Storage
 
-All UniFi OS Server data (`/data`, `/persistent`, `/var/log`, `/srv`, `/var/lib/unifi`, `/var/lib/mongodb`, and `/etc/rabbitmq/ssl`) is kept in the app's config folder (`addon_configs/<slug>`) and included in Home Assistant backups. Uninstalling the app keeps this folder unless you choose to also delete the app's data.
+All UniFi OS Server data (`/data`, `/persistent`, `/var/log`, `/srv`, `/var/lib/unifi`, `/var/lib/mongodb`, and `/etc/rabbitmq/ssl`) is kept in the app's config folder (`addon_configs/<slug>`). Uninstalling the app keeps this folder unless you choose to also delete the app's data.
+
+### Home Assistant backups
+
+Home Assistant backups of this app include only UniFi Network's autobackups (`var/lib/unifi/backup/autobackup`), a few hundred KB, instead of the live databases and logs, which are over 1 GB and are not safe to restore from a running copy. To use them, enable scheduled backups in the UniFi Network app (**Settings > System > Backups**).
+
+To restore on a clean install, restore the Home Assistant backup, start the app and wait for it to finish its first-boot upgrade, then restore the newest `.unf` file in the UniFi Network app.
+
+Autobackups cover UniFi Network only (sites, devices and settings). Console accounts and other UniFi OS settings are not included, so recreate your accounts, or restore a console backup downloaded from **Control Plane > Backups**.
 
 ## Ports
 
