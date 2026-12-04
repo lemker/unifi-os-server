@@ -21,6 +21,26 @@ privileged:
 map:
   - type: app_config
     read_only: false
+backup_exclude:
+  - data
+  - data/*
+  - persistent
+  - persistent/*
+  - srv
+  - srv/*
+  - etc
+  - etc/*
+  - var/log
+  - var/log/*
+  - var/lib/mongodb
+  - var/lib/mongodb/*
+  - var/lib/unifi/db
+  - var/lib/unifi/db/*
+  - var/lib/unifi/sites
+  - var/lib/unifi/sites/*
+  - var/lib/unifi/*.json
+  - var/lib/unifi/keystore
+  - var/lib/unifi/system.properties*
 webui: "https://[HOST]:[PORT:443]/"
 watchdog: "https://[HOST]:[PORT:443]/api/ping"
 ports:
