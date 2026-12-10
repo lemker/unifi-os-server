@@ -37,23 +37,24 @@ Your ingress controller must be modified to accept extra ports. For example, `in
 
 ```yaml
 tcp:
-  5005: "unifi/unifi-os-server-rtp-svc:5005" # Optional
   9543: "unifi/unifi-os-server-id-hub-svc:9543" # Optional
   6789: "unifi/unifi-os-server-mobile-speedtest-svc:6789" # Optional
   8080: "unifi/unifi-os-server-communication-svc:8080"
   8444: "unifi/unifi-os-server-hotspot-secured-svc:8444" # Optional
-  28082: "unifi/unifi-os-server-support-files:28082" # Optional
+  28082: "unifi/unifi-os-server-support-files-svc:28082" # Optional
   5671: "unifi/unifi-os-server-aqmps-svc:5671" # Optional
   8880: "unifi/unifi-os-server-hotspot-redirect-0-svc:8880" # Optional
   8881: "unifi/unifi-os-server-hotspot-redirect-1-svc:8881" # Optional
   8882: "unifi/unifi-os-server-hotspot-redirect-2-svc:8882" # Optional
 udp:
-  3478: "unifi/unifi-os-server-stun-svc:3478"
+  3478: "unifi/unifi-os-server-stun-svc:3478" # Optional
   5514: "unifi/unifi-os-server-syslog-svc:5514" # Optional
-  10003: "unifi/unifi-os-server-discovery-svc:10003"
+  10001: "unifi/unifi-os-server-discovery-svc:10001"
 ```
 
 # Parameters
+
+## Environment Variables
 
 | Environment         | Description                                                         | Example Value                     | Recommended |
 |--------------------|---------------------------------------------------------------------|---------------------------------|-----------|
@@ -79,16 +80,13 @@ Set UniFi OS Server hostname (recommended) or IP address for inform. To adopt de
 | Protocol | Port | Direction | Usage | Optional |
 |----------|------|-----------|-------|----------|
 | TCP      | 11443 | Ingress  | UniFi OS Server GUI/API | No |
-| TCP      | 8080  | Ingress  | Device and application communication | No |
-| UDP      | 3478  | Both     | STUN for device adoption & communication *(required for Remote Management)* | No |
-| UDP      | 10003 | Ingress  | Device discovery during adoption | No |
-| TCP      | 5005  | Ingress  | RTP (Real-time Transport Protocol) control | Yes |
 | TCP      | 9543  | Ingress  | UniFi Identity Hub | Yes |
 | TCP      | 6789  | Ingress  | UniFi mobile speed test | Yes |
-| TCP      | 8443  | Ingress  | UniFi Network Application GUI/API | Yes |
+| TCP      | 8080  | Ingress  | Device and application communication | No |
 | TCP      | 8444  | Ingress  | Secure Portal for Hotspot | Yes |
+| UDP      | 3478  | Both     | STUN for device adoption and communication *(also required for Remote Management)* | Yes |
 | UDP      | 5514  | Ingress  | Remote syslog capture | Yes |
-| TCP      | 11084 | Ingress  | UniFi Site Supervisor | Yes |
+| UDP      | 10001 | Ingress  | Device discovery during adoption | No |
 | TCP      | 28082 | Ingress  | Device support files download | Yes |
 | TCP      | 5671  | Ingress  | AQMPS | Yes |
 | TCP      | 8880  | Ingress  | Hotspot portal redirection (HTTP) | Yes |
