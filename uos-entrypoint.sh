@@ -219,6 +219,16 @@ fi
 
 # Fix PostgreSQL permissions, bind mounts can come up owned by another user
 # /data/postgresql, the version dir, and .configured stay owned by root
+for PG_PARENT_DIR in /data/postgresql /data/postgresql/*/; do
+    PG_PARENT_DIR="${PG_PARENT_DIR%/}"
+    [ -d "$PG_PARENT_DIR" ] || continue
+    if [ "$(stat -c %u:%g:%a "$PG_PARENT_DIR")" != "0:0:755" ]; then
+        echo "Fixing PostgreSQL permissions for $PG_PARENT_DIR..."
+        chown root:root "$PG_PARENT_DIR"
+        chmod 755 "$PG_PARENT_DIR"
+    fi
+done
+
 for PG_CLUSTER_DIR in /data/postgresql/*/*/; do
     PG_CLUSTER_DIR="${PG_CLUSTER_DIR%/}"
     PG_DATA_DIR="$PG_CLUSTER_DIR/data"
