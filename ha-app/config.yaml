@@ -21,6 +21,68 @@ privileged:
 map:
   - type: app_config
     read_only: false
+backup_exclude:
+  - persistent
+  - persistent/*
+  - srv
+  - srv/*
+  - etc
+  - etc/*
+  - var
+  - var/*
+  - data/audit
+  - data/audit/*
+  - data/postgresql
+  - data/postgresql/*
+  - data/ucs-agent
+  - data/ucs-agent/*
+  - data/uid
+  - data/uid/*
+  - data/ulp-go
+  - data/ulp-go/*
+  - data/unifi-core/backups
+  - data/unifi-core/backups/*
+  - data/unifi-core/config
+  - data/unifi-core/config/*
+  - data/unifi-core/firmware
+  - data/unifi-core/firmware/*
+  - data/unifi-core/logs
+  - data/unifi-core/logs/*
+  - data/unifi-core/rollback
+  - data/unifi-core/rollback/*
+  - data/unifi-core/state
+  - data/unifi-core/state/*
+  - data/unifi-core/uploads
+  - data/unifi-core/uploads/*
+  - data/unifi-core/timezone-links.json
+  - data/unifi-core/timezones.txt
+  - data/unifi-core/uidb.json
+  - data/unifi-directory
+  - data/unifi-directory/*
+  - data/unifi-matter-controller
+  - data/unifi-matter-controller/*
+  - data/unifi-identity-update
+  - data/unifi-identity-update/*
+  - data/uos
+  - data/uos/*
+  - data/uos_uuid
+  - data/uos_uuid/*
+  - data/unifi/logs
+  - data/unifi/logs/*
+  - data/unifi/run
+  - data/unifi/run/*
+  - data/unifi/data/db_migrator
+  - data/unifi/data/db_migrator/*
+  - data/unifi/data/db
+  - data/unifi/data/db/*
+  - data/unifi/data/sites
+  - data/unifi/data/sites/*
+  - data/unifi/data/firmware.json
+  - data/unifi/data/keystore
+  - data/unifi/data/model_lifecycles.json
+  - data/unifi/data/system.properties
+  - data/unifi/data/system.properties.bk
+  - data/unifi/data/uidb.json
 webui: "https://[HOST]:[PORT:443]/"
 watchdog: "https://[HOST]:[PORT:443]/api/ping"
 ports:
