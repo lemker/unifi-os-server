@@ -282,7 +282,8 @@ if { [ -f "$SYS_VENDOR" ] && grep -q "Synology" "$SYS_VENDOR"; } \
     {
         echo "[Service]"
         echo "Type=simple"
-    } > /etc/systemd/system/rabbitmq-server.service.d/override.conf
+        echo "ExecStartPost=/bin/sh -c 'until rabbitmqctl -q await_startup >/dev/null 2>&1; do sleep 2; done'"
+    } > /etc/systemd/system/rabbitmq-server.service.d/00-synology.conf
 
     # Set ulp-go overrides
     mkdir -p /etc/systemd/system/ulp-go.service.d
