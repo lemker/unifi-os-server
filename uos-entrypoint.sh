@@ -136,15 +136,24 @@ if [ ! -f /persistent/.migrated60 ]; then
             chown -hR unifi:unifi /data/unifi/
         fi
 
-        # Record installed apps the image doesn't ship, to reinstall once UniFi OS is running
+        # Save apps that are missing or outdated in the image, reinstalled after boot
         if [ -d /persistent/dpkg/bullseye/actions ]; then
             rm -f /persistent/.migrated60-apps
             for action in /persistent/dpkg/bullseye/actions/*; do
                 app=$(basename "$action")
-                if [ "$(cat "$action" 2>/dev/null)" == "unpack" ] \
-                    && [ "$(dpkg-query -W -f '${Status}' "$app" 2>/dev/null)" != "install ok installed" ]; then
+                [ "$(cat "$action" 2>/dev/null)" == "unpack" ] || continue
+                if [ "$(dpkg-query -W -f '${Status}' "$app" 2>/dev/null)" != "install ok installed" ]; then
                     echo "$app" >> /persistent/.migrated60-apps
+                    continue
                 fi
+                shipped=$(dpkg-query -W -f '${Version}' "$app")
+                for deb in /persistent/dpkg/bullseye/packages/"$app"_*.deb; do
+                    cached=$(dpkg-deb -f "$deb" Version 2>/dev/null) || continue
+                    if dpkg --compare-versions "$cached" gt "$shipped"; then
+                        echo "$app" >> /persistent/.migrated60-apps
+                        break
+                    fi
+                done
             done
         fi
 
