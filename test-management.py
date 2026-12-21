@@ -63,8 +63,8 @@ class Discovery(unittest.TestCase):
         self.addCleanup(proc.terminate)
         self.assertIn(b"Forwarding discovery", proc.stdout.readline())
 
-    def forward(self, query):
-        self.client.sendto(query, self.dest)
+    def forward(self, query, client=None):
+        (client or self.client).sendto(query, self.dest)
         data, peer = self.core.recvfrom(4096)
         self.assertEqual(data, query)
         return peer
@@ -78,13 +78,40 @@ class Discovery(unittest.TestCase):
         self.start()
         self.quiet()
         self.window.touch()
-        self.quiet(b"device announcement")
         for query, header in [(b"\x01\0\0\0", b"\x01\0"), (b"\x02\x08\0\0", b"\x02\x09")]:
             peer = self.forward(query)
             self.core.sendto(packet(header), peer)
             self.assertEqual(self.client.recvfrom(4096), (packet(header, IP, 10443), self.dest))
         os.utime(self.window, (time.time() - 301,) * 2)
         self.quiet()
+
+    def test_device_announcements_stay_one_way(self):
+        self.start()
+        fields = tlv(1, b"\x02\0\0\0\0\x01") + tlv(11, b"lab") + tlv(20, b"test-switch")
+        announcement = b"\x01\0" + struct.pack("!H", len(fields)) + fields
+        # quiet() checks byte-for-byte delivery and absence of a return packet.
+        self.quiet(announcement)
+        self.window.touch()
+        self.quiet(announcement)
+        self.window.unlink()
+        self.quiet(announcement)
+
+    def test_overlapping_queries_keep_their_own_replies(self):
+        self.start()
+        self.window.touch()
+        second = self.udp()
+        first_peer = self.forward(b"\x01\0\0\0")
+        second_peer = self.forward(b"\x02\x08\0\0", second)
+        self.assertNotEqual(first_peer, second_peer)
+        # Return the second reply first, with a duplicate of each reply.
+        for peer, header in [(second_peer, b"\x02\x09"), (first_peer, b"\x01\0")]:
+            for _ in range(2):
+                self.core.sendto(packet(header), peer)
+        for client, header in [(self.client, b"\x01\0"), (second, b"\x02\x09")]:
+            self.assertEqual(client.recvfrom(4096), (packet(header, IP, 10443), self.dest))
+            client.settimeout(0.2)
+            with self.assertRaises(socket.timeout):
+                client.recv(4096)
 
     def test_reject_invalid_replies(self):
         self.start()
@@ -173,6 +200,27 @@ class Report(unittest.TestCase):
         self.unit.write_text("[Service]\nType=simple\nExecStart=/custom\n")
         self.assertNotEqual(self.invoke("--configure").returncode, 0)
         self.assertFalse(self.dropin.exists())
+
+    def test_existing_launch_override_is_respected(self):
+        custom = self.dropin.with_name("50-local.conf")
+        custom.parent.mkdir()
+        contents = "[Service]\nExecStart=\nExecStart=/opt/local/start-core\n"
+        custom.write_text(contents)
+        self.assertNotEqual(self.invoke("--configure").returncode, 0)
+        self.assertFalse(self.dropin.exists())
+        self.assertEqual(custom.read_text(), contents)
+
+    def test_changed_report_layout_never_reuses_an_old_copy(self):
+        generated = self.launch()
+        self.assertNotEqual(generated, self.stock)
+        (self.base / "uos-lan-report/pending").unlink()  # First launch reached READY.
+        changed = self.fixture.replace("y.ports.https", "y.listeners.https")
+        self.stock.write_text(changed)
+        self.assertEqual(self.launch(), self.stock)
+        self.assertEqual(self.stock.read_text(), changed)
+        # Even if the old layout returns, keep using stock for this boot.
+        self.stock.write_text(self.fixture)
+        self.assertEqual(self.launch(), self.stock)
 
     def test_stock_fallback(self):
         for source, settings in [("", {}), (self.fixture * 2, {}), (self.fixture + "{", {}),
