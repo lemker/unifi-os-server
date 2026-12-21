@@ -1,0 +1,188 @@
+"""Run with python3 test-management.py on Linux with Perl and Node 24."""
+import os
+import shutil
+import socket
+import struct
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+IP = "192.0.2.10"
+ENV = {k: v for k, v in os.environ.items() if not k.startswith("UOS_")}
+ENDPOINT = dict(UOS_MANAGEMENT_IP=IP, UOS_MANAGEMENT_PORT="10443")
+
+
+def tlv(tag, value):
+    return struct.pack("!BH", tag, len(value)) + value
+
+
+def packet(header, ip="198.51.100.1", port=443, model=b"UOSSERVER", fields=True):
+    pair = b"ABCDEF" + socket.inet_aton(ip)
+    data = tlv(12, model) + tlv(6, b"test")
+    if fields:
+        data += tlv(2, pair) + tlv(47, pair)
+    data += tlv(15, struct.pack("!HH", 1, port))
+    return header + struct.pack("!H", len(data)) + data
+
+
+class Discovery(unittest.TestCase):
+    def udp(self):
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.addCleanup(sock.close)
+        sock.bind(("127.0.0.1", 0))
+        sock.settimeout(1)
+        return sock
+
+    def start(self, cidrs="127.0.0.1/32", args=False, **settings):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.window = Path(temp.name) / "window"
+        self.client, self.core, listener = self.udp(), self.udp(), self.udp()
+        self.client.settimeout(0.2)
+        self.dest = listener.getsockname()
+        listener.close()
+        # Isolate the marker, bind addresses and ports from real discovery.
+        target = "127.0.0.1:" + str(self.core.getsockname()[1])
+        src = (ROOT / "uos-discovery-forwarder.pl").read_text()
+        src = src.replace("/run/uos-discovery-window", str(self.window))
+        src = src.replace("0.0.0.0", "127.0.0.1")
+        cmd = ["perl", str(Path(temp.name) / "forwarder.pl")]
+        if args:
+            cmd += [str(self.dest[1]), target]
+        else:
+            src = src.replace("// 10002", "// " + str(self.dest[1]))
+            src = src.replace("127.255.255.255:10001", target)
+        Path(cmd[1]).write_text(src)
+        env = dict(ENV, **ENDPOINT, UOS_DISCOVERY_CIDRS=cidrs)
+        proc = subprocess.Popen(cmd, env={**env, **settings}, stdout=subprocess.PIPE)
+        self.addCleanup(proc.stdout.close)
+        self.addCleanup(proc.wait, timeout=3)
+        self.addCleanup(proc.terminate)
+        self.assertIn(b"Forwarding discovery", proc.stdout.readline())
+
+    def forward(self, query):
+        self.client.sendto(query, self.dest)
+        data, peer = self.core.recvfrom(4096)
+        self.assertEqual(data, query)
+        return peer
+
+    def quiet(self, query=b"\x01\0\0\0"):
+        self.core.sendto(packet(b"\x01\0"), self.forward(query))
+        with self.assertRaises(socket.timeout):
+            self.client.recv(4096)
+
+    def test_window(self):
+        self.start()
+        self.quiet()
+        self.window.touch()
+        self.quiet(b"device announcement")
+        for query, header in [(b"\x01\0\0\0", b"\x01\0"), (b"\x02\x08\0\0", b"\x02\x09")]:
+            peer = self.forward(query)
+            self.core.sendto(packet(header), peer)
+            self.assertEqual(self.client.recvfrom(4096), (packet(header, IP, 10443), self.dest))
+        os.utime(self.window, (time.time() - 301,) * 2)
+        self.quiet()
+
+    def test_reject_invalid_replies(self):
+        self.start()
+        self.window.touch()
+        h = b"\x01\0"
+        peer = self.forward(h + b"\0\0")
+        self.udp().sendto(packet(h), peer)
+        for bad in [packet(h)[:-1], packet(b"\x02\x09"), packet(h, fields=False),
+                    packet(h, model=b"other"), packet(h, port=8443), h + b"\0\3\x02\0\xff"]:
+            self.core.sendto(bad, peer)
+        with self.assertRaises(socket.timeout):
+            self.client.recv(4096)
+        self.window.unlink()
+        self.core.sendto(packet(h), peer)
+        with self.assertRaises(socket.timeout):
+            self.client.recv(4096)
+
+    def test_default(self):
+        self.start(cidrs="", UOS_MANAGEMENT_IP="")
+        self.window.touch()
+        self.quiet()
+
+    def test_positional(self):
+        self.start(args=True)
+        self.window.touch()
+        self.quiet()
+
+    def test_other_network(self):
+        self.start(cidrs="192.0.2.0/24")
+        self.window.touch()
+        self.quiet()
+
+    def test_invalid_list(self):
+        self.start(cidrs="127.0.0.1/32,invalid")
+        self.window.touch()
+        self.quiet()
+
+
+class Report(unittest.TestCase):
+    fixture = ("({hostname:f(),ip:t,mgmt_port:y.ports.https,ipAddrs:r,mac:p.mac,"
+               "hardware:p,host_type:p.sysid,login_token:n});")
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.base = Path(temp.name)
+        self.stock = self.base / "service.js"
+        self.stock.write_text(self.fixture)
+        self.unit = self.base / "vendor/unifi-core.service"
+        self.unit.parent.mkdir()
+        self.command = "/usr/bin/node24 --expose-gc $UNIFI_CORE_HEAP_OPTS"
+        self.unit.write_text(f"[Service]\nType=notify\nExecStart={self.command} {self.stock}\n")
+        self.helper = self.base / "report.sh"
+        self.dropin = self.base / "unifi-core.service.d/99-uos-lan-report.conf"
+        node = shutil.which("node24") or shutil.which("node")
+        src = (ROOT / "uos-lan-report.sh").read_text()
+        for path in ["/usr/share/unifi-core/app", "/usr/lib/systemd/system",
+                     "/etc/systemd/system", "/run/systemd/system", "/run"]:
+            src = src.replace(path, str(self.unit.parent if path.startswith("/usr/lib/") else self.base))
+        self.helper.write_text(src.replace("/usr/bin/node24", node))
+        self.unit.write_text(self.unit.read_text().replace("/usr/bin/node24", node))
+
+    def invoke(self, *args, **settings):
+        return subprocess.run(["sh", self.helper, *args], capture_output=True, text=True,
+                              env={**ENV, **ENDPOINT, **settings})
+
+    def launch(self, **settings):
+        result = self.invoke("--launch", "/bin/echo", **settings)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return Path(result.stdout.strip())
+
+    def test_override_and_failed_start(self):
+        self.assertEqual(self.invoke("--configure").returncode, 0)
+        self.assertIn("--expose-gc $UNIFI_CORE_HEAP_OPTS", self.dropin.read_text())
+        generated = self.launch()
+        self.assertNotEqual(generated, self.stock)
+        self.assertEqual(generated.read_text(), self.fixture.replace(
+            "ip:t,mgmt_port:y.ports.https", f'ip:"{IP}",mgmt_port:10443'))
+        self.assertEqual(self.stock.read_text(), self.fixture)
+        # Simulate READY, then a restart that never reaches READY.
+        (self.base / "uos-lan-report/pending").unlink()
+        self.assertEqual(self.launch(), generated)
+        self.assertEqual(self.launch(), self.stock)
+
+    def test_custom_unit(self):
+        self.unit.write_text("[Service]\nType=simple\nExecStart=/custom\n")
+        self.assertNotEqual(self.invoke("--configure").returncode, 0)
+        self.assertFalse(self.dropin.exists())
+
+    def test_stock_fallback(self):
+        for source, settings in [("", {}), (self.fixture * 2, {}), (self.fixture + "{", {}),
+                                 (self.fixture, {"UOS_MANAGEMENT_IP": "invalid"}),
+                                 (self.fixture, {"UOS_MANAGEMENT_PORT": "65536"})]:
+            self.stock.write_text(source)
+            self.assertEqual(self.launch(**settings), self.stock)
+            self.assertEqual(self.stock.read_text(), source)
+            (self.base / "uos-lan-report/stock").unlink()
+
+
+if __name__ == "__main__":
+    unittest.main()
