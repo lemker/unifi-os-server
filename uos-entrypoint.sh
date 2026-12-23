@@ -201,6 +201,7 @@ Description=Forward UniFi device discovery to the UniFi OS discovery client
 After=uos-discovery-client.service
 
 [Service]
+PassEnvironment=UOS_MANAGEMENT_IP UOS_MANAGEMENT_PORT UOS_DISCOVERY_CIDRS
 ExecStart=/usr/local/sbin/uos-discovery-forwarder
 Restart=always
 RestartSec=5
@@ -302,6 +303,11 @@ if [ -n "${UOS_SYSTEM_IP+1}" ]; then
         fi
     fi
     chown unifi:unifi "$UNIFI_SYSTEM_PROPERTIES"
+fi
+
+# Keep the experimental Site Manager override independent of UDP discovery.
+if [[ "$APP_MODEL" == "UOSSERVER" && "${UOS_CLOUD_REPORT_OVERRIDE:-}" == "true" ]]; then
+    /bin/sh /usr/local/sbin/uos-lan-report --configure || echo "Skipping LAN report override" >&2
 fi
 
 # Start systemd
