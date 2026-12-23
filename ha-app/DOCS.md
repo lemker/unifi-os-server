@@ -6,7 +6,7 @@ Runs [UniFi OS Server](https://blog.ui.com/article/introducing-unifi-os-server) 
 
 **UOS_SYSTEM_IP**: the hostname (recommended) or IP address devices use for inform. If left empty, the app uses the IP address of Home Assistant's primary network interface.
 
-**UOS_JVM_RETURN_MEMORY**: off by default. When on, the UniFi Network Java process periodically runs a GC and trims native memory, and shrinks its heap when idle, so unused memory goes back to the system. It does not change the heap limit; use `Settings > Control Plane > Console > Network Memory Limit` for that.
+**Lower Memory Use for Smaller Hosts** (`UOS_JVM_RETURN_MEMORY`): off by default. When on, the UniFi Network Java process periodically runs a GC and trims native memory, and shrinks its heap when idle, so unused memory goes back to the system. It does not change the heap limit; use `Settings > Control Plane > Console > Network Memory Limit` for that.
 
 ## Storage
 
