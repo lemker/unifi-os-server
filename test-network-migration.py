@@ -19,7 +19,10 @@ def entrypoint_blocks():
         return src[pos:src.index(end, pos)]
 
     code = section("# Move UniFi Network data", "# Migration to Trixie")
-    code += section("# Set UOS_SYSTEM_IP", "# Start systemd")
+    # Stop at the outer fi. Further setup hooks are unrelated to migration.
+    start = src.index("# Set UOS_SYSTEM_IP")
+    end = "\nfi\n"
+    code += src[start:src.index(end, start) + len(end)]
     # Redirect the two trees, skip ownership changes, and avoid a system-wide sync.
     code = code.replace("/var/lib/unifi", "./old").replace("/data/unifi", "./new")
     code = code.replace("install -d -o unifi -g unifi", "mkdir -p")
