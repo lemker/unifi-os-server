@@ -119,17 +119,26 @@ under `extra_hosts` with `host.docker.internal:127.0.0.1`. This affects every
 process in the container. Check other uses of that name first.
 
 **Experimental Site Manager support.** Set `UOS_CLOUD_REPORT_OVERRIDE=true`
-to override only `reportedState.ip` and `reportedState.mgmt_port`. This
-uses a runtime systemd drop-in and a syntax-checked copy of Core's JavaScript
-beside the original. It relies on the 6.0.24 report layout. Unknown layouts
-or incompatible launch commands retain stock Core. If the copy fails before
-signalling readiness, the next service start uses stock Core for that boot.
-Check `journalctl -u unifi-core` inside the container and verify the two fields
-in Site Manager after upgrades. Omit the flag and recreate to disable it.
+on a single-IPv4 Docker bridge with `eth0`. A runtime systemd drop-in merges
+two settings into Core's existing `NODE_CONFIG`. It sets `ports.https` to
+the published port and points `discovery.discoveryClientUrl` to a loopback
+adapter on TCP 11012. The adapter forwards to the local discovery client
+on TCP 11002. Only the matching IPv4 address and optional CIDR in a successful
+`GET /interfaces` response change. Do not publish either internal port.
+The adapter requires no host alias change. Core runs its original JavaScript.
+
+These settings can affect other Core features using the same inputs. The
+adapter does not change Docker networking, device inform settings or nginx
+port mappings. Unsupported launch commands, invalid settings or failed
+adapter checks leave the original configuration in use. If Core fails
+before readiness, the next start uses its original configuration for that
+boot. Check `journalctl -u unifi-core -u uos-endpoint` and verify
+`reportedState.ip` and `reportedState.mgmt_port` via `GET /v1/hosts` after
+upgrades. Omit the flag and recreate to disable it.
 
 Neither option guarantees that a client chooses a particular connection.
-For local regression tests, run `python3 test-management.py` on Linux with
-Perl and Node.js 24. These tests use loopback sockets and a synthetic report.
+Run `python3 test-management.py` and `node --test test-endpoint.cjs` on Linux
+with Perl and Node.js 24. Tests use fixtures and loopback sockets.
 
 ## Ports
 

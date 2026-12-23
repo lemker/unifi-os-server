@@ -1,6 +1,6 @@
 #!/bin/sh
 # Optional Site Manager workaround for bridge networking, tested against the
-# report layout in 6.0.24. Keep the original service and bundle intact.
+# discovery API in 6.0.24. Never read, copy or rewrite the Core bundle.
 set -eu
 app=/usr/share/unifi-core/app
 unit=/usr/lib/systemd/system/unifi-core.service
@@ -8,7 +8,7 @@ self=/usr/local/sbin/uos-lan-report
 dropin=/run/systemd/system/unifi-core.service.d
 run=/run/uos-lan-report
 stock=$app/service.js
-patched=$app/uos-lan-report.generated.js
+adapter=/usr/local/sbin/uos-endpoint.cjs
 
 configure() {
     [ -r "$unit" ] && [ -r "$stock" ] && [ -x /usr/bin/node24 ] || return 1
@@ -27,57 +27,52 @@ configure() {
         "ExecStart=/usr/bin/node24 "*' '"$stock") ;;
         *) return 1 ;;
     esac
-    # Keep systemd's argument expansion (including $UNIFI_CORE_HEAP_OPTS).
-    args=${line#ExecStart=}
-    args=${args%" $stock"}
-    mkdir -p "$dropin"
-    printf '[Service]\nPassEnvironment=UOS_MANAGEMENT_IP UOS_MANAGEMENT_PORT\nExecStart=\nExecStart=/bin/sh %s --launch %s\nExecStartPost=-/bin/rm -f %s/pending\n' \
-        "$self" "$args" "$run" > "$dropin/.uos-report-tmp"
+    /usr/bin/node24 "$adapter" validate || return 1
+    mkdir -p "$dropin" || return 1
+    cat > /run/systemd/system/uos-endpoint.service <<'UNIT' || return 1
+[Unit]
+Description=UniFi bridge management address adapter
+After=uos-discovery-client.service
+
+[Service]
+User=nobody
+NoNewPrivileges=yes
+PassEnvironment=UOS_MANAGEMENT_IP UOS_MANAGEMENT_PORT
+ExecStart=/usr/bin/node24 /usr/local/sbin/uos-endpoint.cjs serve
+Restart=on-failure
+RestartSec=3
+UNIT
+    # Keep the vendor command, including systemd's argument expansion.
+    cat > "$dropin/.uos-report-tmp" <<UNIT || return 1
+[Unit]
+Wants=uos-endpoint.service
+After=uos-endpoint.service
+
+[Service]
+PassEnvironment=UOS_MANAGEMENT_IP UOS_MANAGEMENT_PORT
+ExecStart=
+ExecStart=/bin/sh $self --launch ${line#ExecStart=}
+ExecStartPost=-/bin/rm -f $run/pending
+UNIT
     mv -f "$dropin/.uos-report-tmp" "$dropin/99-uos-lan-report.conf"
-}
-
-prepare() {
-    /usr/bin/node24 - "$stock" "$1" <<'JS' || return 1
-const fs = require('node:fs');
-const ip = process.env.UOS_MANAGEMENT_IP;
-const port = process.env.UOS_MANAGEMENT_PORT ?? '11443';
-const first = Number(ip?.split('.')[0]);
-if (!require('node:net').isIPv4(ip) || first === 0 || first === 127 || first >= 224 ||
-    !/^[1-9][0-9]{0,4}$/.test(port) || Number(port) > 65535)
-    throw Error('Invalid UOS_MANAGEMENT_IP or UOS_MANAGEMENT_PORT');
-
-const src = fs.readFileSync(process.argv[2], 'utf8');
-// Require one known report shape. Preserve ipAddrs, identity and other fields.
-const pattern = /(hostname:[\w$]+\(\),ip:)[\w$]+,mgmt_port:[\w$]+\.ports\.https(,ipAddrs:[\w$]+,mac:[\w$]+\.mac,hardware:[\w$]+,host_type:[\w$]+\.sysid,login_token:)/g;
-if ((src.match(pattern) || []).length !== 1)
-    throw Error('Unknown or ambiguous Core report format');
-const out = src.replace(pattern, (_, left, right) =>
-    left + JSON.stringify(ip) + ',mgmt_port:' + Number(port) + right);
-fs.writeFileSync(process.argv[3], out, {flag: 'wx', mode: 0o644});
-JS
-    /usr/bin/node24 --check "$1" >/dev/null 2>&1
 }
 
 case "${1:-}" in
     --configure) configure ;;
     --launch)
         shift
-        # Type=notify runs ExecStartPost only after READY. If the copy fails
-        # before then, the next start uses stock Core for the rest of this boot.
+        # READY clears pending. A failed start falls back for this boot.
+        # Capture separately so failure never clears the original NODE_CONFIG.
         if mkdir -p "$run" && [ ! -e "$run/pending" ] && [ ! -e "$run/stock" ] &&
-           [ -w "$app" ] && [ ! -L "$patched" ]; then
-            tmp=$(mktemp -d "$app/.uos-report.XXXXXXXX") || tmp=
-            if [ -n "$tmp" ] && prepare "$tmp/report.js" &&
-               mv -f "$tmp/report.js" "$patched" && touch "$run/pending"; then
-                rmdir "$tmp" || :
-                echo 'Using LAN endpoint for Site Manager reporting' >&2
-                exec "$@" "$patched"
-            fi
-            if [ -n "$tmp" ]; then rm -rf "$tmp" || :; fi
+           config=$(/usr/bin/node24 "$adapter" configure) && [ -n "$config" ] &&
+           touch "$run/pending"; then
+            export NODE_CONFIG="$config"
+            echo 'Using bridge management configuration with stock Core' >&2
+        else
+            touch "$run/stock" 2>/dev/null || :
+            echo 'Using original UniFi Core configuration' >&2
         fi
-        echo 'Using original UniFi Core without LAN report override' >&2
-        touch "$run/stock" 2>/dev/null || :
-        exec "$@" "$stock"
+        exec "$@"
         ;;
     *) exit 1 ;;
 esac

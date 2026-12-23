@@ -1,4 +1,5 @@
 """Run with python3 test-management.py on Linux with Perl and Node 24."""
+import json
 import os
 import shutil
 import socket
@@ -151,8 +152,7 @@ class Discovery(unittest.TestCase):
 
 
 class Report(unittest.TestCase):
-    fixture = ("({hostname:f(),ip:t,mgmt_port:y.ports.https,ipAddrs:r,mac:p.mac,"
-               "hardware:p,host_type:p.sysid,login_token:n});")
+    fixture = "// stock Core, no dependency on report syntax"
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -168,6 +168,11 @@ class Report(unittest.TestCase):
         self.dropin = self.base / "unifi-core.service.d/99-uos-lan-report.conf"
         node = shutil.which("node24") or shutil.which("node")
         src = (ROOT / "uos-lan-report.sh").read_text()
+        # Only stub the network readiness check. The HTTP tests below
+        # exercise the real adapter on ephemeral loopback ports.
+        adapter = self.base / "endpoint.cjs"
+        adapter.write_text((ROOT / "uos-endpoint.cjs").read_text().replace("await ready(ip);", ""))
+        src = src.replace("/usr/local/sbin/uos-endpoint.cjs", str(adapter))
         for path in ["/usr/share/unifi-core/app", "/usr/lib/systemd/system",
                      "/etc/systemd/system", "/run/systemd/system", "/run"]:
             src = src.replace(path, str(self.unit.parent if path.startswith("/usr/lib/") else self.base))
@@ -176,25 +181,26 @@ class Report(unittest.TestCase):
 
     def invoke(self, *args, **settings):
         return subprocess.run(["sh", self.helper, *args], capture_output=True, text=True,
-                              env={**ENV, **ENDPOINT, **settings})
+                              env={**ENV, **ENDPOINT, "NODE_CONFIG": self.config, **settings})
+
+    config = '{"discovery":{"discoveryClientUrl":"http://host.docker.internal:11002"},"keep":true}'
 
     def launch(self, **settings):
-        result = self.invoke("--launch", "/bin/echo", **settings)
+        result = self.invoke("--launch", "printenv", "NODE_CONFIG", **settings)
         self.assertEqual(result.returncode, 0, result.stderr)
-        return Path(result.stdout.strip())
+        return result.stdout.strip()
 
     def test_override_and_failed_start(self):
         self.assertEqual(self.invoke("--configure").returncode, 0)
-        self.assertIn("--expose-gc $UNIFI_CORE_HEAP_OPTS", self.dropin.read_text())
-        generated = self.launch()
-        self.assertNotEqual(generated, self.stock)
-        self.assertEqual(generated.read_text(), self.fixture.replace(
-            "ip:t,mgmt_port:y.ports.https", f'ip:"{IP}",mgmt_port:10443'))
+        self.assertIn("--expose-gc $UNIFI_CORE_HEAP_OPTS " + str(self.stock), self.dropin.read_text())
+        config = json.loads(self.launch())
+        self.assertEqual(config["ports"]["https"], 10443)
+        self.assertEqual(config["discovery"]["discoveryClientUrl"], "http://127.0.0.1:11012")
+        self.assertTrue(config["keep"])
         self.assertEqual(self.stock.read_text(), self.fixture)
-        # Simulate READY, then a restart that never reaches READY.
         (self.base / "uos-lan-report/pending").unlink()
-        self.assertEqual(self.launch(), generated)
-        self.assertEqual(self.launch(), self.stock)
+        self.assertEqual(json.loads(self.launch()), config)
+        self.assertEqual(self.launch(), self.config)
 
     def test_custom_unit(self):
         self.unit.write_text("[Service]\nType=simple\nExecStart=/custom\n")
@@ -210,25 +216,19 @@ class Report(unittest.TestCase):
         self.assertFalse(self.dropin.exists())
         self.assertEqual(custom.read_text(), contents)
 
-    def test_changed_report_layout_never_reuses_an_old_copy(self):
-        generated = self.launch()
-        self.assertNotEqual(generated, self.stock)
-        (self.base / "uos-lan-report/pending").unlink()  # First launch reached READY.
-        changed = self.fixture.replace("y.ports.https", "y.listeners.https")
-        self.stock.write_text(changed)
-        self.assertEqual(self.launch(), self.stock)
-        self.assertEqual(self.stock.read_text(), changed)
-        # Even if the old layout returns, keep using stock for this boot.
-        self.stock.write_text(self.fixture)
-        self.assertEqual(self.launch(), self.stock)
+    def test_changed_layout_and_reconfiguration(self):
+        self.stock.write_text("// different Core implementation")
+        self.assertEqual(json.loads(self.launch())["ports"]["https"], 10443)
+        (self.base / "uos-lan-report/pending").unlink()
+        self.assertEqual(json.loads(self.launch(UOS_MANAGEMENT_PORT="11443"))["ports"]["https"], 11443)
+        self.assertEqual(self.stock.read_text(), "// different Core implementation")
+        self.assertFalse(list(self.base.glob("*.generated.js")))
 
     def test_stock_fallback(self):
-        for source, settings in [("", {}), (self.fixture * 2, {}), (self.fixture + "{", {}),
-                                 (self.fixture, {"UOS_MANAGEMENT_IP": "invalid"}),
-                                 (self.fixture, {"UOS_MANAGEMENT_PORT": "65536"})]:
-            self.stock.write_text(source)
-            self.assertEqual(self.launch(**settings), self.stock)
-            self.assertEqual(self.stock.read_text(), source)
+        for settings in [{"NODE_CONFIG": "broken"}, {"NODE_CONFIG": "{}"},
+                         {"UOS_MANAGEMENT_IP": "invalid"}, {"UOS_MANAGEMENT_PORT": "65536"}]:
+            self.assertEqual(self.launch(**settings), settings.get("NODE_CONFIG", self.config))
+            self.assertEqual(self.stock.read_text(), self.fixture)
             (self.base / "uos-lan-report/stock").unlink()
 
 
