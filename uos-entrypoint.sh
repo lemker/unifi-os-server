@@ -33,6 +33,28 @@ if [ -f /data/options.json ]; then
         mount --bind "/config$dir" "$dir"
     done
     
+    # Supervisor copies restored app config as root. Once the v6 migration
+    # has run, RabbitMQ and PostgreSQL need to reopen their existing logs.
+    if [[ "$APP_MODEL" == "UOSSERVER" && -f /persistent/.migrated60 ]]; then
+        if [[ ! /config/var/lib/unifi -ef /var/lib/unifi || ! /config/var/log -ef /var/log ]]; then
+            echo "Cannot repair Home Assistant ownership without the app storage mounts." >&2
+            exit 1
+        fi
+        chown -h --from=root:root unifi:unifi /var/lib/unifi || exit 1
+
+        # Only the directory itself and single-link log files directly in it.
+        for dir in /var/log/rabbitmq /var/log/postgresql; do
+            [[ -d "$dir" && ! -L "$dir" ]] || continue
+            owner=rabbitmq
+            if [[ "$dir" == /var/log/postgresql ]]; then
+                owner=postgres
+            fi
+            find "$dir" -xdev -maxdepth 1 -user root -group root \
+                \( -path "$dir" -o \( -type f -links 1 -name '*.log' \) \) \
+                -exec chown -h --from=root:root "$owner:$owner" {} + || exit 1
+        done
+    fi
+
     echo "Home Assistant setup applied!"
 fi
 
