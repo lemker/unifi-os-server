@@ -16,6 +16,7 @@ RUN ["bash", "-c", "bash /tmp/uos-patch-ui.sh && rm /tmp/uos-patch-ui.sh"]
 
 COPY uos-discovery-forwarder.pl /usr/local/sbin/uos-discovery-forwarder
 COPY uos-lan-report.sh /usr/local/sbin/uos-lan-report
+RUN ["useradd", "--system", "--user-group", "--no-create-home", "--home-dir", "/nonexistent", "--shell", "/usr/sbin/nologin", "uos-endpoint"]
 COPY uos-endpoint.cjs /usr/local/sbin/uos-endpoint.cjs
 COPY uos-entrypoint.sh /root/uos-entrypoint.sh
 

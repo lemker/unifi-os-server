@@ -192,6 +192,7 @@ class Report(unittest.TestCase):
 
     def test_override_and_failed_start(self):
         self.assertEqual(self.invoke("--configure").returncode, 0)
+        self.assertIn("User=uos-endpoint", (self.base / "uos-endpoint.service").read_text())
         self.assertIn("--expose-gc $UNIFI_CORE_HEAP_OPTS " + str(self.stock), self.dropin.read_text())
         config = json.loads(self.launch())
         self.assertEqual(config["ports"]["https"], 10443)

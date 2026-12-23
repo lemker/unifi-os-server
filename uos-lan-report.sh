@@ -35,7 +35,7 @@ Description=UniFi bridge management address adapter
 After=uos-discovery-client.service
 
 [Service]
-User=nobody
+User=uos-endpoint
 NoNewPrivileges=yes
 PassEnvironment=UOS_MANAGEMENT_IP UOS_MANAGEMENT_PORT
 ExecStart=/usr/bin/node24 /usr/local/sbin/uos-endpoint.cjs serve
