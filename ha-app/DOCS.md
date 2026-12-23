@@ -6,6 +6,8 @@ Runs [UniFi OS Server](https://blog.ui.com/article/introducing-unifi-os-server) 
 
 **UOS_SYSTEM_IP**: the hostname (recommended) or IP address devices use for inform. If left empty, the app uses the IP address of Home Assistant's primary network interface.
 
+**Lower Memory Use for Smaller Hosts** (`UOS_JVM_RETURN_MEMORY`): off by default. When on, the UniFi Network Java process periodically runs a GC and trims native memory, and shrinks its heap when idle, so unused memory goes back to the system. It does not change the heap limit; use `Settings > Control Plane > Console > Network Memory Limit` for that.
+
 ## Storage
 
 All UniFi OS Server data (`/data`, `/persistent`, `/var/log`, `/srv`, `/var/lib/unifi`, `/var/lib/mongodb`, and `/etc/rabbitmq/ssl`) is kept in the app's config folder (`addon_configs/<slug>`) and included in Home Assistant backups. Uninstalling the app keeps this folder unless you choose to also delete the app's data.

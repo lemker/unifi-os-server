@@ -17,6 +17,10 @@ if [ -f /data/options.json ]; then
         export UOS_SYSTEM_IP="$HA_SYSTEM_IP"
     fi
 
+    if [ "$(jq -r '.UOS_JVM_RETURN_MEMORY // empty' /data/options.json)" = "true" ]; then
+        export UOS_JVM_RETURN_MEMORY=true
+    fi
+
     # Mount read-only cgroup v2
     mount -o remount,rw /sys/fs/cgroup
 
@@ -303,6 +307,24 @@ if [ -n "${UOS_SYSTEM_IP+1}" ]; then
     fi
     chown unifi:unifi "$UNIFI_SYSTEM_PROPERTIES"
 fi
+
+# Optional (UOS_JVM_RETURN_MEMORY=true): let the UniFi Network JVM return idle memory to the OS.
+# Uses JAVA_TOOL_OPTIONS in a systemd drop-in, so the packaged UNIFI_JVM_OPTS and the heap limit
+# set in the UI (Network Memory Limit) are left alone. The drop-in is rewritten on every start.
+JVM_DROPIN=/etc/systemd/system/unifi.service.d/90-uos-jvm-return-memory.conf
+case "${UOS_JVM_RETURN_MEMORY,,}" in
+    true|1|yes|on)
+        mkdir -p "$(dirname "$JVM_DROPIN")"
+        cat > "$JVM_DROPIN" <<'EOF'
+[Service]
+Environment="JAVA_TOOL_OPTIONS=-XX:+IgnoreUnrecognizedVMOptions -XX:G1PeriodicGCInterval=300000 -XX:TrimNativeHeapInterval=300000 -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30"
+EOF
+        echo "UniFi Network JVM will return idle memory to the OS"
+        ;;
+    *)
+        rm -f "$JVM_DROPIN"
+        ;;
+esac
 
 # Start systemd
 exec /sbin/init
