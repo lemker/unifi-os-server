@@ -56,20 +56,24 @@ touch external/test.log
 ln -s external rabbitmq
 setup UOSSERVER
 test "$(stat -c %U external/test.log)" = root
-# A failed log repair must stop the entrypoint.
+# The log directory can have setgid. Model Supervisor's ownership explicitly.
 touch postgresql/fail.log
+chown root:root postgresql/fail.log
+test "$(stat -c %u:%g postgresql/fail.log)" = 0:0
 mkdir -p /tmp/bin
 cat > /tmp/bin/chown <<'EOF'
 #!/bin/sh
 case "$*" in
-    *fail.log*) exit 1 ;;
+    *fail.log*) touch /tmp/repair-attempted; exit 1 ;;
     *) exec /usr/bin/chown "$@" ;;
 esac
 EOF
 chmod +x /tmp/bin/chown
-if PATH="/tmp/bin:$PATH" setup UOSSERVER; then
+export PATH="/tmp/bin:$PATH"
+if setup UOSSERVER; then
     echo "A failed ownership repair was ignored" >&2
     exit 1
 fi
+test -f /tmp/repair-attempted
 echo 'Home Assistant restore ownership checks passed'
 TEST
