@@ -17,6 +17,12 @@ if [ -f /data/options.json ]; then
         export UOS_SYSTEM_IP="$HA_SYSTEM_IP"
     fi
 
+    # Do not create or migrate state outside the Supervisor's app config mount.
+    if ! mountpoint -q /config || [ ! -w /config ]; then
+        echo "Home Assistant requires a writable app config mount at /config." >&2
+        exit 1
+    fi
+
     # Mount read-only cgroup v2
     mount -o remount,rw /sys/fs/cgroup
 
@@ -29,8 +35,11 @@ if [ -f /data/options.json ]; then
     # Keep all persistent volumes, including /data, in the app config folder so
     # uninstalling the app keeps or removes them together
     for dir in /data /persistent /var/log /srv /var/lib/unifi /var/lib/mongodb /etc/rabbitmq/ssl; do
-        mkdir -p "/config$dir" "$dir"
-        mount --bind "/config$dir" "$dir"
+        if ! mkdir -p "/config$dir" "$dir" || ! mount --bind "/config$dir" "$dir" ||
+            [ ! "/config$dir" -ef "$dir" ]; then
+            echo "Failed to mount /config$dir at $dir. Stopping before migration." >&2
+            exit 1
+        fi
     done
     
     echo "Home Assistant setup applied!"
