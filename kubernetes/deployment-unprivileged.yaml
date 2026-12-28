@@ -1,0 +1,119 @@
+# Use instead of deployment.yaml, see "Without privileged mode" in the README
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: runc-cgroup-rw
+handler: runc-cgroup-rw
+scheduling:
+  nodeSelector:
+    unifi-os-server/cgroup-rw: "true"
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: unifi-os-server
+  namespace: unifi
+  labels:
+    app: unifi-os-server
+spec:
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: unifi-os-server
+  template:
+    metadata:
+      labels:
+        app: unifi-os-server
+    spec:
+      runtimeClassName: runc-cgroup-rw
+      hostUsers: false # root in the container is an unprivileged user on the node
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: unifi-os-server
+          image: ghcr.io/lemker/unifi-os-server:latest
+          env:
+            - name: HOST_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            - name: UOS_SYSTEM_IP
+              value: "unifi.example.com"
+          lifecycle:
+            postStart:
+              exec:
+                command:
+                  - /bin/bash
+                  - -c
+                  - |
+                    grep -q host.containers.internal /etc/hosts \
+                      || echo "$HOST_IP host.docker.internal host.containers.internal" >> /etc/hosts
+          volumeMounts:
+            - name: unifi-os-server-data
+              mountPath: /persistent
+              subPath: persistent
+            - name: unifi-os-server-data
+              mountPath: /var/log
+              subPath: log
+            - name: unifi-os-server-data
+              mountPath: /data
+              subPath: data
+            - name: unifi-os-server-data
+              mountPath: /srv
+              subPath: srv
+            - name: unifi-os-server-data
+              mountPath: /var/lib/unifi
+              subPath: unifi
+            - name: unifi-os-server-data
+              mountPath: /var/lib/mongodb
+              subPath: mongodb
+            - name: unifi-os-server-data
+              mountPath: /etc/rabbitmq/ssl
+              subPath: rabbitmq
+            - name: run
+              mountPath: /run
+            - name: run-lock
+              mountPath: /run/lock
+            - name: tmp
+              mountPath: /tmp
+            - name: journal
+              mountPath: /var/lib/journal
+            - name: unifi-tmp
+              mountPath: /var/opt/unifi/tmp
+          ports:
+            - containerPort: 11084
+              hostPort: 11084
+              hostIP: 127.0.0.1
+          livenessProbe:
+            httpGet:
+              path: /api/ping
+              port: 80
+            initialDelaySeconds: 10          
+            periodSeconds: 60
+            timeoutSeconds: 5
+            successThreshold: 1
+            failureThreshold: 3
+      volumes:
+        - name: unifi-os-server-data
+          persistentVolumeClaim:
+            claimName: unifi-os-server-pvc
+        # systemd cannot mount these itself without CAP_SYS_ADMIN
+        - name: run
+          emptyDir:
+            medium: Memory
+        - name: run-lock
+          emptyDir:
+            medium: Memory
+        - name: tmp
+          emptyDir:
+            medium: Memory
+        - name: journal
+          emptyDir:
+            medium: Memory
+        - name: unifi-tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi
