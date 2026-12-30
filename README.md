@@ -60,6 +60,7 @@ udp:
 |----|----|
 | UOS_SYSTEM_IP | Hostname or IP for UniFi OS Server |
 | HARDWARE_PLATFORM | Manually set hardware platform |
+| UOS_JVM_RETURN_MEMORY | Set to `true` to let the UniFi Network Java process return idle memory to the system |
 
 ### UOS_SYSTEM_IP
 

@@ -53,5 +53,7 @@ ports_description:
   28082/tcp: Device support files download
 options:
   UOS_SYSTEM_IP: ""
+  UOS_JVM_RETURN_MEMORY: false
 schema:
   UOS_SYSTEM_IP: str?
+  UOS_JVM_RETURN_MEMORY: bool?

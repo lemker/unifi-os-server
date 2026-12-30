@@ -4,3 +4,8 @@ configuration:
     description: >-
       Hostname (recommended) or IP address devices use for inform.
       If left empty, the IP address of Home Assistant's primary network interface is used.
+  UOS_JVM_RETURN_MEMORY:
+    name: Lower Memory Use for Smaller Hosts
+    description: >-
+      Let the UniFi Network Java process hand idle memory back to the system
+      (periodic GC and native heap trim). Lowers memory use on small hosts. Off by default.
