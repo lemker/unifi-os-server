@@ -52,6 +52,35 @@ udp:
   10001: "unifi/unifi-os-server-discovery-svc:10001"
 ```
 
+### Without privileged mode
+
+`deployment.yaml` runs the container with `privileged: true`, because systemd needs a writable cgroup and Kubernetes has no setting for that. containerd has one, so [deployment-unprivileged.yaml](https://github.com/lemker/unifi-os-server/blob/main/kubernetes/deployment-unprivileged.yaml) can replace it if you can configure your nodes. The container then runs in a user namespace with the default seccomp profile and no added capabilities.
+
+Requirements: cgroup v2, Linux 6.3+, containerd 2.1+, runc 1.2+, Kubernetes 1.33+, and a volume filesystem that supports idmapped mounts (such as ext4 or xfs).
+
+1. On each node that may run UniFi OS Server, add a containerd runtime with a writable cgroup. This does not change the default runtime:
+
+   ```toml
+   version = 3
+
+   [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runc-cgroup-rw]
+     runtime_type = "io.containerd.runc.v2"
+     cgroup_writable = true
+
+   [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runc-cgroup-rw.options]
+     SystemdCgroup = true # match the setting of your default runc runtime
+   ```
+
+   On k3s, save it as `/var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/cgroup-rw.toml` and restart `k3s` or `k3s-agent`. Elsewhere, add it to `/etc/containerd/config.toml` and restart `containerd`.
+
+1. Label those nodes:
+
+   ```bash
+   kubectl label node <node> unifi-os-server/cgroup-rw=true
+   ```
+
+1. Apply `deployment-unprivileged.yaml` instead of `deployment.yaml`. It uses the same name and volume, so it also replaces an existing deployment. Take a backup first.
+
 # Parameters
 
 ## Environment Variables
