@@ -10,6 +10,7 @@ ENV PRODUCT_NAME="UniFi OS Server"
 STOPSIGNAL SIGRTMIN+3
 
 RUN ["systemctl", "mask", "getty.target", "getty@.service", "serial-getty@.service", "console-getty.service", "container-getty@.service"]
+RUN ["systemctl", "disable", "snmpd.service"]
 
 COPY uos-patch-ui.sh /tmp/uos-patch-ui.sh
 RUN ["bash", "-c", "bash /tmp/uos-patch-ui.sh && rm /tmp/uos-patch-ui.sh"]
