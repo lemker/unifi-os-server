@@ -60,6 +60,10 @@ udp:
 |----|----|
 | UOS_SYSTEM_IP | Hostname or IP for UniFi OS Server |
 | HARDWARE_PLATFORM | Manually set hardware platform |
+| UOS_MANAGEMENT_IP | Host LAN IPv4 address for the optional bridge settings below |
+| UOS_MANAGEMENT_PORT | Published HTTPS port for those settings (default 11443) |
+| UOS_DISCOVERY_CIDRS | Trusted IPv4 sources for on-demand console replies (default empty) |
+| UOS_CLOUD_REPORT_OVERRIDE | Enable experimental Site Manager reporting (default false) |
 
 ### UOS_SYSTEM_IP
 
@@ -75,6 +79,66 @@ Set UniFi OS Server hostname (recommended) or IP address for inform. To adopt de
 ### HARDWARE_PLATFORM
 
 Overrides your detected hardware platform. Accepted values are: `synology`.
+
+### Advertising a LAN endpoint in Docker bridge mode
+
+The container can see a different address and HTTPS port from those used
+by LAN clients. Two independent options let you advertise the published
+endpoint. Both are off by default. They leave device inform, port bindings
+and the HTTPS listener unchanged.
+
+For example, add these entries to the existing Compose service, substituting
+your host's LAN IPv4 address, published port and trusted client network.
+Keep the `11443:443/tcp` and `10001:10002/udp` mappings for this example.
+
+```yaml
+environment:
+  UOS_MANAGEMENT_IP: "192.0.2.10"
+  UOS_MANAGEMENT_PORT: "11443"
+  UOS_DISCOVERY_CIDRS: "192.0.2.0/24"
+  UOS_CLOUD_REPORT_OVERRIDE: "true"
+```
+
+**Local console discovery.** Set `UOS_DISCOVERY_CIDRS` to a comma-separated
+list of IPv4 client networks (prefixes 1–32, no spaces). Restrict UDP 10001
+to trusted networks at the host. The filter uses the source address seen
+inside Docker, which can be a proxy address shared by several clients.
+Avoid enabling replies if you cannot distinguish trusted clients.
+
+To add the console in the mobile app, open a five-minute window with
+`docker exec unifi-os-server touch /run/uos-discovery-window`. Close it
+early with `docker exec unifi-os-server rm -f /run/uos-discovery-window`.
+Continuous console replies can make the server appear as pending adoption.
+Device announcements continue to be forwarded at all times.
+
+The forwarder requires a local UOSSERVER reply containing an IPv4 field
+and an HTTPS port. On 6.0.24, if Core tries to reach its local discovery
+client via `host.docker.internal:11002` and it only answers on loopback,
+one workaround is to replace the `host.docker.internal:host-gateway` entry
+under `extra_hosts` with `host.docker.internal:127.0.0.1`. This affects every
+process in the container. Check other uses of that name first.
+
+**Experimental Site Manager support.** Set `UOS_CLOUD_REPORT_OVERRIDE=true`
+on a single-IPv4 Docker bridge with `eth0`. A runtime systemd drop-in merges
+two settings into Core's existing `NODE_CONFIG`. It sets `ports.https` to
+the published port and points `discovery.discoveryClientUrl` to a loopback
+adapter on TCP 11012. The adapter forwards to the local discovery client
+on TCP 11002. Only the matching IPv4 address and optional CIDR in a successful
+`GET /interfaces` response change. Do not publish either internal port.
+The adapter requires no host alias change. Core runs its original JavaScript.
+
+These settings can affect other Core features using the same inputs. The
+adapter does not change Docker networking, device inform settings or nginx
+port mappings. Unsupported launch commands, invalid settings or failed
+adapter checks leave the original configuration in use. If Core fails
+before readiness, the next start uses its original configuration for that
+boot. Check `journalctl -u unifi-core -u uos-endpoint` and verify
+`reportedState.ip` and `reportedState.mgmt_port` via `GET /v1/hosts` after
+upgrades. Omit the flag and recreate to disable it.
+
+Neither option guarantees that a client chooses a particular connection.
+Run `python3 test-management.py` and `node --test test-endpoint.cjs` on Linux
+with Perl and Node.js 24. Tests use fixtures and loopback sockets.
 
 ## Ports
 
