@@ -138,14 +138,29 @@ if [ ! -f /persistent/.migrated60 ]; then
 
         # Record installed apps the image doesn't ship, to reinstall once UniFi OS is running
         if [ -d /persistent/dpkg/bullseye/actions ]; then
-            rm -f /persistent/.migrated60-apps
-            for action in /persistent/dpkg/bullseye/actions/*; do
-                app=$(basename "$action")
-                if [ "$(cat "$action" 2>/dev/null)" == "unpack" ] \
-                    && [ "$(dpkg-query -W -f '${Status}' "$app" 2>/dev/null)" != "install ok installed" ]; then
-                    echo "$app" >> /persistent/.migrated60-apps
+            # Keep the previous list and package cache until the new list is ready.
+            (
+                shopt -s nullglob
+                queue=/persistent/.migrated60-apps
+                pending=$(mktemp "$queue.XXXXXX") || exit 1
+                trap 'rm -f "$pending"' EXIT
+                for action in /persistent/dpkg/bullseye/actions/*; do
+                    app=${action##*/}
+                    operation=$(cat "$action") || exit 1
+                    if [ "$operation" == "unpack" ] \
+                        && [ "$(dpkg-query -W -f '${Status}' "$app" 2>/dev/null)" != "install ok installed" ]; then
+                        echo "$app" >> "$pending" || exit 1
+                    fi
+                done
+                if [ -s "$pending" ]; then
+                    sync "$pending" && mv -fT "$pending" "$queue"
+                else
+                    rm -f "$queue"
                 fi
-            done
+            ) || {
+                echo "Failed to save the app reinstall list. Keeping the Debian 11 cache for retry." >&2
+                exit 1
+            }
         fi
 
         # Remove Debian 11 package cache
@@ -185,7 +200,17 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 TimeoutStartSec=30min
-ExecStart=/bin/bash -c 'rm -f /persistent/.migrated60-apps.failed; while read -r app; do uos runnable install "$$app" || echo "$$app" >> /persistent/.migrated60-apps.failed; done < /persistent/.migrated60-apps; if [ -f /persistent/.migrated60-apps.failed ]; then mv -f /persistent/.migrated60-apps.failed /persistent/.migrated60-apps; exit 1; fi; rm -f /persistent/.migrated60-apps'
+ExecStart=/bin/bash -ec 'queue=/persistent/.migrated60-apps; \
+    rm -f "$$queue.failed"; \
+    while read -r app; do \
+        uos runnable install "$$app" </dev/null || echo "$$app" >> "$$queue.failed"; \
+    done < "$$queue"; \
+    if [ -f "$$queue.failed" ]; then \
+        sync "$$queue.failed"; \
+        mv -fT "$$queue.failed" "$$queue"; \
+        exit 1; \
+    fi; \
+    rm -f "$$queue"'
 
 [Install]
 WantedBy=multi-user.target
