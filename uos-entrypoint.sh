@@ -86,17 +86,19 @@ fi
 UNIFI_DATA_DIR="/data/unifi/data"
 if [[ "$APP_MODEL" == "UOSSERVER" && -d /var/lib/unifi/db && ! -e "$UNIFI_DATA_DIR" ]]; then
     echo "Moving UniFi Network data to $UNIFI_DATA_DIR..."
-    mkdir -p /data/unifi
-    rm -rf "$UNIFI_DATA_DIR.migrating"
+    mkdir -p /data/unifi || exit 1
+    rm -rf "$UNIFI_DATA_DIR.migrating" || exit 1
 
-    # Copy to a temporary dir first so an interrupted copy is retried on next start
-    if cp -a /var/lib/unifi/. "$UNIFI_DATA_DIR.migrating/" && sync; then
-        mv "$UNIFI_DATA_DIR.migrating" "$UNIFI_DATA_DIR"
+    # Stop on failure before system_ip setup can create the destination and
+    # prevent a retry. Only remove the source after the final rename succeeds.
+    if cp -a /var/lib/unifi/. "$UNIFI_DATA_DIR.migrating/" && sync &&
+        mv -T "$UNIFI_DATA_DIR.migrating" "$UNIFI_DATA_DIR"; then
         find /var/lib/unifi -mindepth 1 -delete
         echo "UniFi Network data moved!"
     else
-        echo "Moving UniFi Network data failed!" >&2
+        echo "Moving UniFi Network data failed! Original data retained in /var/lib/unifi." >&2
         rm -rf "$UNIFI_DATA_DIR.migrating"
+        exit 1
     fi
 fi
 
