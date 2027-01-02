@@ -1,0 +1,68 @@
+name: Image and regression checks
+
+on:
+  pull_request:
+  push:
+    branches: [main, 'ci/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Image and tests (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-24.04, arch: amd64}
+          - {runner: ubuntu-24.04-arm, arch: arm64}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: hashFiles('test-*.cjs', 'test-management.py') != ''
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Check Compose and build the local image
+        run: |
+          docker compose -f docker-compose.yaml config --quiet
+          docker build --network=none -t uos-check:local .
+          test "$(docker image inspect -f '{{.Architecture}}' uos-check:local)" = "$ARCH"
+
+      - name: Check installed scripts without starting the controller
+        run: |
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --entrypoint /bin/bash uos-check:local -ec '
+              test "$(dpkg --print-architecture)" = "$1"
+              test -x /root/uos-entrypoint.sh
+              bash -n /root/uos-entrypoint.sh
+              test -x /usr/local/sbin/uos-discovery-forwarder
+              perl -c /usr/local/sbin/uos-discovery-forwarder
+            ' bash "$ARCH"
+
+      - name: Run available regression tests
+        if: hashFiles('test-*.py', 'test-*.cjs', 'test-*.sh') != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          suites=(test-*.py test-*.cjs test-*.sh)
+          (( ${#suites[@]} > 0 ))
+          for suite in "${suites[@]}"; do
+            test -s "$suite"
+            echo "Running $suite"
+            case "$suite" in
+              *.py) python3 "$suite" ;;
+              *.cjs) node --test "$suite" ;;
+              *.sh) bash "$suite" ;;
+            esac
+          done
